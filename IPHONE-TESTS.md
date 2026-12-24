@@ -115,3 +115,14 @@ Zuerst auf dem iPhone, dann auf dem iPad. Notiere das Gerät.
 - [ ] Filter **Mindestbewertung** im Regal
 - [ ] Backup exportieren und wieder importieren: Bilder und Bewertungen sind da
 
+## 11. Neu in 0.8.0: Weinsuche
+
+- [ ] Update einspielen, einmal mit Internet öffnen und etwas warten (die Weinliste, ca. 3 MB, wird geladen)
+- [ ] Einlagern, im Weinnamen „Kanonkop Paul Sauer 2021“ tippen: Vorschläge erscheinen
+- [ ] Vorschlag antippen: Weingut, Land, Region, Typ, Jahrgang sind ausgefüllt; alles lässt sich ändern
+- [ ] **Vorschlag zurücknehmen** stellt den Stand davor her
+- [ ] Erst selbst ein Weingut eintragen, dann einen Vorschlag wählen: Frage „Eingetragene Angaben ersetzen?“
+- [ ] Unbekannter Name: „Kein Wein gefunden, du kannst alles selbst eintragen.“
+- [ ] Flugmodus: die Suche funktioniert weiter
+- [ ] Einstellungen, **Über die App**: Quellenangabe mit Link
+

@@ -82,6 +82,18 @@ Die App passt sich dem Gerät an. Einstellungen, **Gerät und Darstellung** (obe
 - **Nur lokal**: Die Auswahl liegt nur auf dem jeweiligen Gerät (`localStorage`). Sie ist nicht im Backup und wird beim Import nicht überschrieben, ein Backup lässt sich also vom iPhone auf das iPad übertragen.
 - **Technik**: `js/device.js` setzt `data-device` am `<html>`-Element; das CSS (`css/style.css`, Abschnitt „Geräteprofile“) steuert alles über Variablen und `rem`. Neue Layout-Anpassungen gehören dorthin.
 
+## Weinsuche beim Einlagern
+
+Ab drei Buchstaben im Feld **Weinname** erscheinen bis zu fünf Vorschläge; ein Tipp füllt Name, Weingut, Land, Region, Weintyp und Jahrgang (Jahreszahl im Suchtext). Alles bleibt bearbeitbar, „Vorschlag zurücknehmen“ macht es rückgängig. Die Suche läuft **vollständig auf dem Gerät**, auch offline; es wird nichts gesendet. Rebsorten, Alkohol, Trinkfenster und Preise enthält die Liste nicht.
+
+Daten: [LWIN-Datenbank von Liv-ex](https://www.liv-ex.com/lwin/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), gekürzt und umgewandelt (nur aktuelle Weine). Neu erzeugen: die Rohdatei [herunterladen](https://www.liv-ex.com/lwin-database-download/), dann
+
+```bash
+python3 tools/build_lwin.py LWINdatabase.xlsx
+```
+
+und `DATA_VERSION` in `sw.js` erhöhen. Die Rohdatei wird nicht committet (`.gitignore`).
+
 ## Bewertungen
 
 Nach jeder getrunkenen Flasche fragt die App nach 1 bis 5 Sternen und einer Notiz („Speichern“ oder „Später“). Jede Flasche ist ein eigener Eintrag (`tastings`). Im Detail stehen Durchschnitt und Verlauf, in Liste und Archiv der Durchschnitt. Eine Bewertung lässt sich nachholen oder ändern. Die frühere „Persönliche Bewertung“ und die „Verkostungsnotiz“ wurden beim Update in einen solchen Eintrag umgewandelt.

@@ -12,6 +12,7 @@ import {
   validatePlaces, firstFreeSlots, todayISO,
 } from '../logic.js';
 import { createSlotPicker } from './slotpicker.js';
+import { createWineSuggest } from './winesuggest.js';
 
 // existing: Wein, den wir bearbeiten (oder undefined für neu)
 // prefillPlace: { shelfId, slot } wenn man aus der Regalansicht auf einen leeren Platz getippt hat
@@ -156,6 +157,38 @@ export async function createWineForm({ config, existing, prefillPlace }) {
   const sizeSelect = h('select', { class: 'input' },
     BOTTLE_SIZES.map((s) => h('option', { value: s, selected: s === (existing?.bottleSize || DEFAULT_BOTTLE_SIZE) }, s)));
 
+  // ---- Vorschläge aus der Weinliste ----
+  // Das Namensfeld bekommt darunter Vorschläge; ein Tipp füllt Name, Weingut, Land, Region, Typ, Jahrgang.
+  const nameField = text('name', 'Weinname *', { placeholder: 'z. B. Barolo Cannubi' });
+  const wineryField = text('winery', 'Weingut');
+  const vintageField = text('vintage', 'Jahrgang', { inputmode: 'numeric', placeholder: 'z. B. 2018', maxlength: '4' });
+  const countryField = text('country', 'Land');
+  const regionField = text('region', 'Region');
+  const suggest = createWineSuggest({
+    input: inputs.name,
+    lwin: existing?.lwin || null,
+    read: () => ({
+      name: inputs.name.value, winery: inputs.winery.value, country: inputs.country.value,
+      region: inputs.region.value, vintage: inputs.vintage.value, type: state.type || '',
+    }),
+    write: (values) => {
+      const changed = [];
+      for (const [key, value] of Object.entries(values)) {
+        if (key === 'type') {
+          if ((state.type || '') === (value || '')) continue;
+          selectType(value || null);
+          changed.push(...typeButtons.filter((b) => b.dataset.type === value));
+        } else if (inputs[key].value !== value) {
+          inputs[key].value = value;
+          changed.push(inputs[key]);
+        }
+      }
+      // Land und Region stehen im eingeklappten Bereich: aufklappen, damit man sieht, was eingetragen wurde
+      if (changed.includes(inputs.country) || changed.includes(inputs.region)) countryField.closest('details').open = true;
+      return changed;
+    },
+  });
+
   // ---- Absenden ----
   const submitBtn = h('button', { type: 'submit', class: 'btn primary big grow' }, editing ? 'Änderungen speichern' : 'Einlagern');
 
@@ -163,7 +196,7 @@ export async function createWineForm({ config, existing, prefillPlace }) {
     e.preventDefault();
     await pending; // Zuschnitt noch in Arbeit? Erst fertig werden lassen
     Object.keys(errorEls).forEach((k) => showError(k, ''));
-    const raw = { photo: state.photo, crop: state.crop, cropParams: state.cropParams, type: state.type, origin: state.origin, count: state.count, places: picker.getPlaces() };
+    const raw = { lwin: suggest.getLwin(), elid: existing?.elid || null, photo: state.photo, crop: state.crop, cropParams: state.cropParams, type: state.type, origin: state.origin, count: state.count, places: picker.getPlaces() };
     for (const [k, el] of Object.entries(inputs)) raw[k] = el.value;
 
     // Fehlt das Foto eines vorhandenen Weins schon (verloren), darf man trotzdem andere Angaben ändern
@@ -243,13 +276,14 @@ export async function createWineForm({ config, existing, prefillPlace }) {
   // ---- Aufbau ----
   const form = h('form', { class: 'form', novalidate: true, onsubmit: onSubmit },
     h('div', { class: 'field' }, emptyPhoto, filledPhoto, cameraInput, libraryInput, errorEls.photo),
-    text('name', 'Weinname *', { placeholder: 'z. B. Barolo Cannubi' }),
+    nameField,
+    suggest.el,
     h('div', { class: 'field' },
       h('span', { class: 'field-label' }, 'Weintyp *'),
       h('div', { class: 'chips' }, typeButtons), errorEls.type),
-    text('winery', 'Weingut'),
+    wineryField,
     h('div', { class: 'two-col' },
-      text('vintage', 'Jahrgang', { inputmode: 'numeric', placeholder: 'z. B. 2018', maxlength: '4' }),
+      vintageField,
       field('bottleSize', 'Flaschengröße', sizeSelect)),
     h('div', { class: 'field' },
       h('span', { class: 'field-label' }, 'Anzahl der Flaschen'),
@@ -264,8 +298,8 @@ export async function createWineForm({ config, existing, prefillPlace }) {
 
     h('details', { class: 'card fold' },
       h('summary', {}, 'Weitere Angaben'),
-      text('country', 'Land'),
-      text('region', 'Region'),
+      countryField,
+      regionField,
       h('div', { class: 'two-col' },
         text('drinkFrom', 'Trinkfenster von', { inputmode: 'numeric', placeholder: 'Jahr', maxlength: '4' }),
         text('drinkTo', 'Trinkfenster bis', { inputmode: 'numeric', placeholder: 'Jahr', maxlength: '4' })),

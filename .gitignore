@@ -1,2 +1,5 @@
 .DS_Store
 __pycache__/
+
+# Heruntergeladene LWIN-Rohdatei (nicht veröffentlichen; data/lwin.tsv.gz wird daraus erzeugt)
+LWINdatabase*.xlsx

@@ -671,3 +671,21 @@ html:not([data-device="tablet"]) .sheet-overlay { align-items: flex-end; }
 .to-rate { color: var(--accent-strong); font-weight: 600; }
 .rating-overlay .dialog h2 { font-size: 1.2rem; }
 .stars .star { min-width: max(var(--tap), 3rem); }
+
+/* Vorschläge aus der Weinliste */
+.suggest { display: flex; flex-direction: column; gap: .5rem; margin-top: -.375rem; }
+.suggest:not(:has(.suggest-card, .btn:not([hidden]))) .suggest-status:empty { display: none; }
+.suggest-status:empty { display: none; }
+.suggest-list:empty { display: none; }
+.suggest-list { display: flex; flex-direction: column; gap: .5rem; }
+.suggest-card {
+  display: flex; align-items: center; gap: .75rem; width: 100%; min-height: var(--tap); padding: .625rem .875rem;
+  text-align: left; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font: inherit; cursor: pointer;
+}
+.suggest-card:active { background: var(--surface); }
+.suggest-card .dot { flex: none; }
+.suggest-text { display: flex; flex-direction: column; min-width: 0; }
+.suggest .btn { align-self: flex-start; }
+.attribution a { color: var(--accent-strong); }
+.input.autofilled, .chip.autofilled { box-shadow: 0 0 0 2px var(--type-white); transition: box-shadow .3s; }

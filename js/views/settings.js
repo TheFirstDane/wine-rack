@@ -7,6 +7,7 @@ import { backupStatus } from '../backup.js';
 import { exportBackup, importFromPicker } from '../backup-flow.js';
 import { checkForUpdate } from '../update.js';
 import { createDeviceChooser } from './devicechooser.js';
+import { attribution } from './winesuggest.js';
 
 export async function createSettingsView(config, { onEditShelf }) {
   const total = config.shelves.reduce((a, s) => a + s.slots, 0);
@@ -65,5 +66,10 @@ export async function createSettingsView(config, { onEditShelf }) {
       h('div', { class: 'row' }, h('span', {}, 'App-Version'), h('span', { class: 'muted' }, APP_VERSION)),
       h('div', { class: 'row' }, h('span', {}, 'Datenmodell'), h('span', { class: 'muted' }, `Version ${SCHEMA_VERSION}`)),
       updateBtn,
-      h('p', { class: 'muted small' }, 'Alle Daten bleiben lokal auf diesem Gerät.')));
+      h('p', { class: 'muted small' }, 'Alle Daten bleiben lokal auf diesem Gerät.')),
+
+    h('h2', { class: 'section-title' }, 'Über die App'),
+    h('div', { class: 'card' },
+      h('p', { class: 'muted small' }, 'Die Weinsuche beim Einlagern läuft vollständig auf diesem Gerät. Es wird nichts gesendet.'),
+      attribution()));
 }

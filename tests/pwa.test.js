@@ -62,7 +62,7 @@ test('Unterpfad: keine absoluten Pfade in HTML, CSS, JS und Manifest', () => {
     [/url\(\s*["']?\/(?!\/)/, 'url(/…)'],
     [/(?:fetch|register|import)\(\s*["'`]\//, 'fetch/register/import mit /'],
     [/from\s+["']\//, 'import from "/…"'],
-    [/https?:\/\/(?!www\.w3\.org)/, 'absolute URL'],
+    [/https?:\/\/(?!www\.w3\.org|www\.liv-ex\.com\/lwin|creativecommons\.org\/licenses)/, 'absolute URL'], // Ausnahmen: Quellenangabe (nur Links)
     [/location\.(?:pathname|href)\s*=/, 'Zuweisung an pathname/href'],
   ];
   const problems = [];

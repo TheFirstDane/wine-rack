@@ -6,9 +6,16 @@
 // Hintergrund und wartet; die App zeigt "Neue Version verfügbar", erst nach Tipp auf
 // "Aktualisieren" wird umgeschaltet. Die Daten (IndexedDB) sind vom Cache unabhängig und bleiben erhalten.
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const CACHE_PREFIX = 'wine-rack-v';
 const CACHE_NAME = `${CACHE_PREFIX}${VERSION}`;
+
+// Die Weinliste (ca. 3 MB) hat einen eigenen Cache: App-Updates laden sie nicht jedes Mal neu.
+// Nach tools/build_lwin.py DATA_VERSION erhöhen.
+const DATA_VERSION = '1';
+const DATA_PREFIX = 'wine-rack-data-';
+const DATA_CACHE = `${DATA_PREFIX}${DATA_VERSION}`;
+const DATA_ASSETS = ['data/lwin.tsv.gz'];
 
 // Relative Pfade: lösen sich gegen den Ort von sw.js auf, funktioniert also auch unter /wine-rack/.
 const ASSETS = [
@@ -27,6 +34,7 @@ const ASSETS = [
   'js/image.js',
   'js/images.js',
   'js/logic.js',
+  'js/lwin-worker.js',
   'js/migrations.js',
   'js/nav.js',
   'js/ui.js',
@@ -45,6 +53,8 @@ const ASSETS = [
   'js/views/slotpicker.js',
   'js/views/wineform.js',
   'js/views/wines.js',
+  'js/views/winesuggest.js',
+  'js/winesearch.js',
   'icons/icon-180.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -55,6 +65,10 @@ self.addEventListener('install', (event) => {
   // Bewusst KEIN skipWaiting() hier: die App entscheidet über die Umschaltung (siehe unten).
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      // Schlägt nur die Weinliste fehl, wird die App trotzdem installiert (die Liste folgt bei der ersten Suche)
+      .then(() => caches.open(DATA_CACHE))
+      .then((cache) => Promise.all(DATA_ASSETS.map(async (url) => (await cache.match(url)) || cache.add(url))))
+      .catch((err) => caches.has(CACHE_NAME).then((ok) => { if (!ok) throw err; }))
   );
 });
 
@@ -68,7 +82,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys
-        .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
+        .filter((k) => (k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME) || (k.startsWith(DATA_PREFIX) && k !== DATA_CACHE))
         .map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
@@ -81,7 +95,14 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then((hit) => {
       if (hit) return hit;
-      return fetch(request).catch(() => {
+      return fetch(request).then((res) => {
+        // Weinliste beim ersten Laden nachträglich speichern
+        if (res.ok && DATA_ASSETS.some((a) => new URL(a, self.location).href === request.url)) {
+          const copy = res.clone();
+          caches.open(DATA_CACHE).then((cache) => cache.put(request, copy));
+        }
+        return res;
+      }).catch(() => {
         // Offline und unbekannte Adresse: für Seitenaufrufe die App selbst liefern
         if (request.mode === 'navigate') return caches.match('./');
         return Response.error();
