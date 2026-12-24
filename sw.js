@@ -6,7 +6,7 @@
 // Hintergrund und wartet; die App zeigt "Neue Version verfügbar", erst nach Tipp auf
 // "Aktualisieren" wird umgeschaltet. Die Daten (IndexedDB) sind vom Cache unabhängig und bleiben erhalten.
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const CACHE_PREFIX = 'wine-rack-v';
 const CACHE_NAME = `${CACHE_PREFIX}${VERSION}`;
 
@@ -25,6 +25,7 @@ const ASSETS = [
   'js/device.js',
   'js/icons.js',
   'js/image.js',
+  'js/images.js',
   'js/logic.js',
   'js/migrations.js',
   'js/nav.js',
@@ -37,6 +38,7 @@ const ASSETS = [
   'js/views/drink.js',
   'js/views/filtersheet.js',
   'js/views/notices.js',
+  'js/views/rating.js',
   'js/views/settings.js',
   'js/views/setup.js',
   'js/views/shelf.js',

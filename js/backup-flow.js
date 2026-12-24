@@ -1,7 +1,7 @@
 // Oberfläche für Export und Import (nutzt die reine Logik aus backup.js).
 
 import { h, toast, dialog, alertDialog } from './ui.js';
-import { getAllWines, getShelfConfig, getMeta, setMeta, importData } from './db.js';
+import { getAllWines, getWine, saveWine, getShelfConfig, getMeta, setMeta, importData } from './db.js';
 import { createBackup, parseBackup, planMerge } from './backup.js';
 import { APP_VERSION } from './constants.js';
 import { todayISO } from './logic.js';
@@ -24,7 +24,12 @@ export async function exportBackup() {
   try {
     const [wines, shelfConfig] = await Promise.all([getAllWines(), getShelfConfig()]);
     if (!shelfConfig) { await alertDialog('Nichts zu sichern', 'Richte zuerst das Regal ein.'); return false; }
-    const backup = await createBackup({ wines, shelfConfig, appVersion: APP_VERSION });
+    // Bilder, die sich schon beim Lesen aus der Datenbank nicht öffnen ließen, zählen auch als fehlend
+    const unreadable = new Set(wines.filter((w) => w.imageUnreadable).map((w) => w.name));
+    const backup = await createBackup({ wines, shelfConfig, appVersion: APP_VERSION, onUnreadable: (w) => unreadable.add(w.name) });
+    if (unreadable.size) {
+      await alertDialog('Einige Bilder fehlen', `Bei diesen Weinen ließ sich ein Bild nicht lesen, es fehlt in der Sicherung: ${[...unreadable].join(', ')}.`);
+    }
     const file = new File([JSON.stringify(backup)], `wine-rack-backup-${todayISO()}.json`, { type: 'application/json' });
 
     if (navigator.canShare?.({ files: [file] })) {
@@ -102,9 +107,20 @@ export async function importBackup(file) {
       if (!choice) return false;
 
       if (choice === 'merge') {
-        const { toAdd, skipped, droppedPlaces } = planMerge(existingWines, existingConfig, wines);
+        const { toAdd, skipped, droppedPlaces, toRepair } = planMerge(existingWines, existingConfig, wines);
         await importData({ wines: toAdd });
-        done = `${plural(toAdd.length, 'Wein', 'Weine')} hinzugefügt, ${skipped} schon vorhanden (unverändert).`;
+        // Nur Lücken füllen: vorhandene Bilder und Angaben bleiben, wie sie sind
+        for (const fix of toRepair) {
+          const current = await getWine(fix.id);
+          await saveWine({
+            ...current,
+            photo: current.photo || fix.photo,
+            crop: current.crop || fix.crop,
+            cropParams: fix.cropParams || current.cropParams,
+          });
+        }
+        done = `${plural(toAdd.length, 'Wein', 'Weine')} hinzugefügt, ${skipped} schon vorhanden.`;
+        if (toRepair.length) done += ` Bei ${plural(toRepair.length, 'Wein', 'Weinen')} wurden fehlende Bilder ergänzt.`;
         if (droppedPlaces) done += ` Bei ${plural(droppedPlaces, 'Flasche', 'Flaschen')} war der Platz belegt oder fehlt im Regal; sie haben jetzt keinen Platz.`;
       } else {
         const sure = await dialog({

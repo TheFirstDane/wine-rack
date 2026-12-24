@@ -6,9 +6,10 @@
 //
 // Stores:
 //   meta  – einzelne Werte (key/value), z. B. 'shelfConfig', 'lastBackup'
-//   wines – ein Eintrag pro Wein (Fotos als Blob direkt im Eintrag)
+//   wines – ein Eintrag pro Wein (Fotos als Bytes direkt im Eintrag, siehe images.js)
 
-import { SCHEMA_VERSION, migrateData } from './migrations.js';
+import { SCHEMA_VERSION, upgradeRecord } from './migrations.js';
+import { IMAGE_FIELDS, isStoredImage, dehydrateWine, hydrateWine, keepExistingImages } from './images.js';
 
 export { SCHEMA_VERSION };
 const DB_NAME = 'wine-rack';
@@ -25,7 +26,12 @@ export function openDB() {
   dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, SCHEMA_VERSION);
     req.onupgradeneeded = (e) => migrate(req.result, e.oldVersion, req.transaction);
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      // Will ein neuer Tab die Datenbank aktualisieren (App-Update), diese Verbindung freigeben
+      db.onversionchange = () => { db.close(); dbPromise = null; };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(new Error('Datenbank ist von einem anderen Tab blockiert.'));
   });
@@ -40,35 +46,10 @@ function migrate(db, oldVersion, tx) {
     wines.createIndex('status', 'status');
   }
   // Strukturänderungen für später, z. B.:
-  // if (oldVersion < 2) { tx.objectStore('wines').createIndex('country', 'country'); }
-
-  // Vorhandene Daten auf das neue Modell heben (dieselben Schritte wie beim Import älterer Backups).
-  if (oldVersion >= 1 && oldVersion < SCHEMA_VERSION) migrateStoredData(tx, oldVersion);
-}
-
-// Liest alle Daten innerhalb der Upgrade-Transaktion, migriert sie und schreibt sie zurück.
-// Schlägt eine Migration fehl, bricht die Transaktion ab und die alte Datenbank bleibt unverändert.
-function migrateStoredData(tx, oldVersion) {
-  const winesStore = tx.objectStore('wines');
-  const metaStore = tx.objectStore('meta');
-  const winesReq = winesStore.getAll();
-  winesReq.onsuccess = () => {
-    const cfgReq = metaStore.get('shelfConfig');
-    cfgReq.onsuccess = () => {
-      let migrated;
-      try {
-        migrated = migrateData({ wines: winesReq.result, shelfConfig: cfgReq.result?.value }, oldVersion, SCHEMA_VERSION);
-      } catch (err) {
-        console.error('Migration fehlgeschlagen:', err);
-        tx.abort();
-        return;
-      }
-      winesStore.clear();
-      for (const w of migrated.wines) winesStore.put(w);
-      if (migrated.shelfConfig) metaStore.put({ key: 'shelfConfig', value: migrated.shelfConfig });
-      metaStore.put({ key: 'schemaVersion', value: SCHEMA_VERSION });
-    };
-  };
+  // if (oldVersion < 4) { db.createObjectStore('cache', { keyPath: 'key' }); }
+  //
+  // Vorhandene Einträge werden hier NICHT umgeschrieben (siehe convertStoredWines): Bilder ließen
+  // sich innerhalb der Upgrade-Transaktion nicht in Bytes umwandeln.
 }
 
 // Führt eine Operation in einer Transaktion aus und liefert das Ergebnis.
@@ -95,12 +76,66 @@ export function setMeta(key, value) {
 }
 
 // ---- wines ---------------------------------------------------------------
+//
+// Nach außen haben Weine ihre Bilder als Blob, in der Datenbank liegen sie als Bytes (images.js).
 
-export const getAllWines = () => run('wines', 'readonly', (s) => s.getAll());
-export const getWine = (id) => run('wines', 'readonly', (s) => s.get(id));
-export const saveWine = (wine) => { revision++; return run('wines', 'readwrite', (s) => s.put(wine)); }; // liefert die id
+const getRawWines = () => run('wines', 'readonly', (s) => s.getAll());
+
+// upgradeRecord auch beim Lesen: beschädigte Einträge, die nicht umgewandelt werden konnten,
+// sehen für die Ansichten trotzdem wie im aktuellen Modell aus.
+const toWine = (record) => hydrateWine(upgradeRecord(record).record);
+
+export async function getAllWines() {
+  return Promise.all((await getRawWines()).map(toWine));
+}
+
+export async function getWine(id) {
+  const record = await run('wines', 'readonly', (s) => s.get(id));
+  return record ? toWine(record) : undefined;
+}
+
+// Liefert die id. Die Bilder werden vor der Transaktion in Bytes umgewandelt.
+export async function saveWine(wine) {
+  let { record } = await dehydrateWine(wine);
+  if (record.id != null) {
+    const previous = await run('wines', 'readonly', (s) => s.get(record.id));
+    record = await keepExistingImages(record, previous); // wirft, wenn ein altes Bild gerade unlesbar ist
+  }
+  revision++;
+  return run('wines', 'readwrite', (s) => s.put(record));
+}
+
 export const deleteWine = (id) => { revision++; return run('wines', 'readwrite', (s) => s.delete(id)); };
 export const countWines = () => run('wines', 'readonly', (s) => s.count());
+
+// Beim Start: Einträge im alten Format umwandeln (Bilder von Blob zu Bytes, Datenmodell heben).
+// Erst wird alles gelesen, dann in EINER Transaktion geschrieben (alles oder nichts). Einträge, deren
+// Bilder sich nicht mehr lesen lassen, bleiben unangetastet. Liefert { converted, damaged }.
+export async function convertStoredWines() {
+  const changed = [];
+  let damaged = 0;
+  for (const raw of await getRawWines()) {
+    const upgraded = upgradeRecord(raw);
+    const hasBlob = IMAGE_FIELDS.some((k) => raw[k] && !isStoredImage(raw[k]));
+    if (!hasBlob && !upgraded.changed) continue;
+    const { record, unreadable } = await dehydrateWine(upgraded.record);
+    if (unreadable.length) { damaged++; continue; }
+    changed.push(record);
+  }
+  if (changed.length) {
+    revision++;
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['wines', 'meta'], 'readwrite');
+      for (const record of changed) tx.objectStore('wines').put(record);
+      tx.objectStore('meta').put({ key: 'schemaVersion', value: SCHEMA_VERSION });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  return { converted: changed.length, damaged };
+}
 
 // ---- Regal-Konfiguration -------------------------------------------------
 //
@@ -147,15 +182,17 @@ export async function saveShelfConfig(config) {
 //   shelfConfig    → wenn angegeben, ersetzt es die Regal-Konfiguration
 export async function importData({ wines, shelfConfig = null, replace = false }) {
   revision++;
+  const records = [];
+  for (const w of wines) {
+    const { id, ...rest } = (await dehydrateWine(w)).record; // neue ids vergibt die Datenbank
+    records.push(rest);
+  }
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['wines', 'meta'], 'readwrite');
     const store = tx.objectStore('wines');
     if (replace) store.clear();
-    for (const w of wines) {
-      const { id, ...rest } = w; // neue ids vergibt die Datenbank
-      store.add(rest);
-    }
+    for (const record of records) store.add(record);
     if (shelfConfig) {
       tx.objectStore('meta').put({ key: 'shelfConfig', value: shelfConfig });
       tx.objectStore('meta').put({ key: 'schemaVersion', value: SCHEMA_VERSION });

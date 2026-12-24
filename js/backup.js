@@ -33,14 +33,16 @@ export function dataURLToBlob(url) {
 
 // ---- Export -----------------------------------------------------------------
 
-export async function createBackup({ wines, shelfConfig, appVersion, now = new Date() }) {
+// Ein nicht lesbares Bild bricht den Export nicht ab: es fehlt dann in der Datei, onUnreadable(wein) meldet es.
+export async function createBackup({ wines, shelfConfig, appVersion, now = new Date(), onUnreadable }) {
   const out = [];
   for (const w of wines) {
-    out.push({
-      ...w,
-      photo: w.photo ? await blobToDataURL(w.photo) : null,
-      crop: w.crop ? await blobToDataURL(w.crop) : null,
-    });
+    const image = async (blob) => {
+      if (!blob) return null;
+      try { return await blobToDataURL(blob); } catch { onUnreadable?.(w); return null; }
+    };
+    const { imageUnreadable, ...wine } = w;
+    out.push({ ...wine, photo: await image(w.photo), crop: await image(w.crop) });
   }
   return {
     format: BACKUP_FORMAT,
@@ -79,6 +81,8 @@ function checkWine(w, config) {
   if (w.status !== 'active' && w.status !== 'archived') return `Wein ${label} hat einen ungültigen Status.`;
   if (w.photo != null && (typeof w.photo !== 'string' || !w.photo.startsWith('data:image/'))) return `Das Foto von ${label} ist ungültig.`;
   if (w.crop != null && (typeof w.crop !== 'string' || !w.crop.startsWith('data:image/'))) return `Der Bildausschnitt von ${label} ist ungültig.`;
+  if (w.tastings != null && (!Array.isArray(w.tastings) || !w.tastings.every((t) => isObj(t) && typeof t.id === 'string'
+    && (t.rating == null || (Number.isInteger(t.rating) && t.rating >= 1 && t.rating <= 5))))) return `Die Verkostungen von ${label} sind ungültig.`;
   if (!Array.isArray(w.places)) return `Wein ${label} hat ungültige Lagerplätze.`;
   const seen = new Set();
   for (const p of w.places) {
@@ -147,17 +151,25 @@ export function parseBackup(text) {
 
 // Fügt Weine aus einer Sicherung zu den vorhandenen hinzu, ohne etwas zu überschreiben:
 //   - Weine, die es schon gibt (gleicher Wein und Status), bleiben unverändert → skipped
+//     Ausnahme: Fehlt dort ein Bild, das die Sicherung hat, wird nur diese Lücke gefüllt → toRepair
 //   - Lagerplätze, die schon belegt sind oder im aktuellen Regal fehlen, werden weggelassen → droppedPlaces
 export function planMerge(existingWines, shelfConfig, incoming) {
   const occupied = occupiedMap(existingWines);
   const toAdd = [];
   let skipped = 0;
   let droppedPlaces = 0;
+  const toRepair = [];
 
   for (const w of incoming) {
-    const duplicate = existingWines.some((e) => e.status === w.status && isSameWine(e, w)
+    const match = existingWines.find((e) => e.status === w.status && isSameWine(e, w)
       && (w.status !== 'archived' || e.drunkAt === w.drunkAt));
-    if (duplicate) { skipped++; continue; }
+    if (match) {
+      skipped++;
+      const photo = !match.photo && w.photo ? w.photo : null;
+      const crop = !match.crop && w.crop ? w.crop : null;
+      if (photo || crop) toRepair.push({ id: match.id, photo, crop, cropParams: photo ? w.cropParams : null });
+      continue;
+    }
 
     const places = [];
     for (const p of w.status === 'archived' ? [] : w.places) {
@@ -169,7 +181,7 @@ export function planMerge(existingWines, shelfConfig, incoming) {
     }
     toAdd.push({ ...w, places });
   }
-  return { toAdd, skipped, droppedPlaces };
+  return { toAdd, skipped, droppedPlaces, toRepair };
 }
 
 // ---- Erinnerung --------------------------------------------------------------

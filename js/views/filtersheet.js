@@ -45,6 +45,10 @@ export function openFilterSheet({ wines, get, set, countHits }) {
       h('span', { class: 'switch', 'aria-hidden': 'true' }));
     return el;
   };
+  // ---- Mindestbewertung ----
+  const ratingBtns = [[0, 'Alle'], [3, '3+ ★'], [4, '4+ ★'], [5, '5 ★']].map(([value, label]) =>
+    h('button', { type: 'button', class: 'seg', 'data-rating': value, onclick: () => update({ minRating: value }) }, label));
+
   const drinkableToggle = toggle('drinkable', 'Jetzt trinkbar', 'Liegt im Trinkfenster');
   const unplacedToggle = toggle('unplaced', 'Ohne Lagerplatz', 'Flaschen, die noch keinen Platz haben');
 
@@ -59,6 +63,7 @@ export function openFilterSheet({ wines, get, set, countHits }) {
     if (document.activeElement !== toInput) toInput.value = f.vintageTo;
     placeSelect.value = f.place;
     zoneBtns.forEach((b) => b.classList.toggle('active', b.dataset.zone === f.zone));
+    ratingBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.rating) === f.minRating));
     for (const [el, key] of [[drinkableToggle, 'drinkable'], [unplacedToggle, 'unplaced']]) {
       el.classList.toggle('on', !!f[key]);
       el.setAttribute('aria-checked', String(!!f[key]));
@@ -84,6 +89,7 @@ export function openFilterSheet({ wines, get, set, countHits }) {
       section('Produktionsjahr', h('div', { class: 'two-col' }, fromInput, toInput)),
       section('Land / Region', placeSelect),
       section('Zone im Schrank', h('div', { class: 'segmented' }, zoneBtns)),
+      section('Mindestbewertung', h('div', { class: 'segmented' }, ratingBtns)),
       section('Weitere', drinkableToggle, unplacedToggle)),
     h('div', { class: 'sheet-footer' }, resetBtn, showBtn));
 

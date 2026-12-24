@@ -6,7 +6,7 @@ import {
   normalizeCrop, MAX_CROP_ZOOM, validateWineInput, mergeInto, matchesShelfFilter, EMPTY_SHELF_FILTER,
   activeFilterChips, removeFilterChip, hasActiveFilter, placeOptions,
 } from '../js/logic.js';
-import { migrateData, SCHEMA_VERSION } from '../js/migrations.js';
+import { migrateData } from '../js/migrations.js';
 import { createBackup, parseBackup, BACKUP_FORMAT } from '../js/backup.js';
 import { DEFAULT_CROP_PARAMS } from '../js/constants.js';
 
@@ -62,8 +62,7 @@ test('Formular: Zuschnitt wird übernommen, sonst Vorgabe; Zusammenführen behä
 
 // ---- Migration 1 → 2 ----
 
-test('Migration 1→2: Version ist 2, neue Felder kommen dazu, nichts geht verloren', () => {
-  assert.equal(SCHEMA_VERSION, 2);
+test('Migration 1→2: neue Felder kommen dazu, nichts geht verloren', () => {
   const photo = { fake: 'photo' };
   const input = {
     wines: [{ id: 1, name: 'Barolo', count: 2, photo, places: [{ shelfId: 'a', slot: 1 }], rating: 4 },
@@ -71,7 +70,7 @@ test('Migration 1→2: Version ist 2, neue Felder kommen dazu, nichts geht verlo
     shelfConfig: { shelves: [{ id: 'a' }] },
   };
   const snapshot = JSON.stringify(input);
-  const out = migrateData(input, 1);
+  const out = migrateData(input, 1, 2);
   assert.equal(JSON.stringify(input), snapshot, 'Eingabe bleibt unverändert');
   assert.equal(out.wines.length, 2);
   assert.deepEqual(out.wines[0], { ...input.wines[0], crop: null, cropParams: DEFAULT_CROP_PARAMS });
@@ -82,10 +81,10 @@ test('Migration 1→2: Version ist 2, neue Felder kommen dazu, nichts geht verlo
 
 test('Migration 1→2: bereits gesetzte Zuschnitte werden nicht überschrieben, leere Liste geht', () => {
   const crop = { c: 1 };
-  const out = migrateData({ wines: [{ name: 'A', crop, cropParams: { cx: .2, cy: .8, zoom: 2 } }] }, 1);
+  const out = migrateData({ wines: [{ name: 'A', crop, cropParams: { cx: .2, cy: .8, zoom: 2 } }] }, 1, 2);
   assert.equal(out.wines[0].crop, crop);
   assert.deepEqual(out.wines[0].cropParams, { cx: .2, cy: .8, zoom: 2 });
-  assert.deepEqual(migrateData({ wines: [] }, 1).wines, []);
+  assert.deepEqual(migrateData({ wines: [] }, 1, 2).wines, []);
 });
 
 // ---- Backup ----

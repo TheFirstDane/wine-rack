@@ -8,8 +8,8 @@
 // Tablet: Seitenleiste + Master-Detail. Links steht Regal, Weine oder Archiv (Master), rechts das Wein-Detail
 // oder das Formular (Detail). Ein Antippen ersetzt nur die rechte Seite, das Regal links bleibt stehen.
 
-import { h, rotateUrls, useUrlScope } from './ui.js';
-import { openDB, getShelfConfig, getWine, getRevision } from './db.js';
+import { h, rotateUrls, useUrlScope, toast } from './ui.js';
+import { openDB, getShelfConfig, getWine, getRevision, convertStoredWines } from './db.js';
 import { initDevice, isTablet } from './device.js';
 import { nav } from './nav.js';
 import { icon } from './icons.js';
@@ -245,6 +245,15 @@ async function boot() {
     appEl.replaceChildren(h('div', { class: 'view' },
       h('div', { class: 'empty' }, h('p', {}, 'Die lokale Datenbank konnte nicht geöffnet werden: ' + err.message))));
     return;
+  }
+
+  // Alte Einträge ins aktuelle Speicherformat bringen (Bilder als Bytes), bevor etwas angezeigt wird
+  try {
+    const { damaged } = await convertStoredWines();
+    if (damaged) toast(`Bei ${damaged} ${damaged === 1 ? 'Wein fehlt' : 'Weinen fehlen'} Bilddaten. Dort kannst du ein Foto neu hinzufügen oder ein Backup importieren.`);
+  } catch (err) {
+    console.error(err);
+    toast('Die Umwandlung alter Einträge ist fehlgeschlagen. Deine Daten sind unverändert.');
   }
 
   window.addEventListener('hashchange', () => navigate());

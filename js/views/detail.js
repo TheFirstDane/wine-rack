@@ -1,12 +1,14 @@
 // Wein-Detail: großes Foto, alle Angaben, Trinkfenster, Trinken, Bearbeiten und Löschen.
 
-import { h, toast, dialog, blobUrl } from '../ui.js';
+import { h, toast, dialog } from '../ui.js';
+import { wineImage } from '../images.js';
 import { getWine, saveWine, deleteWine } from '../db.js';
 import { resizeImage, renderCrop } from '../image.js';
 import { openCropper } from './cropper.js';
 import { DEFAULT_CROP_PARAMS } from '../constants.js';
-import { placeLabel } from '../logic.js';
-import { photoImg, typeBadge, statusBadge, stars, fmtDate } from './wines.js';
+import { placeLabel, averageRating, formatRating, sortTastings } from '../logic.js';
+import { rateTasting } from './rating.js';
+import { typeBadge, statusBadge, stars, fmtDate } from './wines.js';
 import { icon } from '../icons.js';
 import { homeHash } from '../nav.js';
 import { drinkWine } from './drink.js';
@@ -27,7 +29,6 @@ export async function createDetailView(config, id) {
   // Nur Zeilen mit Inhalt anzeigen
   const rows = [
     ['Getrunken am', fmtDate(wine.drunkAt)],
-    ['Bewertung', wine.rating != null ? `${stars(wine.rating)}  ${String(wine.rating).replace('.', ',')} von 5` : ''],
     ['Weingut', wine.winery],
     ['Jahrgang', wine.vintage],
     ['Flaschengröße', wine.bottleSize],
@@ -65,12 +66,52 @@ export async function createDetailView(config, id) {
       toast(err.message);
     }
   }
-  cameraInput.addEventListener('change', async () => {
-    const file = cameraInput.files[0];
-    cameraInput.value = '';
-    if (!file) return;
-    try { await changeCrop(await resizeImage(file), { ...DEFAULT_CROP_PARAMS }); } catch (err) { toast(err.message); }
-  });
+  const libraryInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
+  for (const input of [cameraInput, libraryInput]) {
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      input.value = '';
+      if (!file) return;
+      try { await changeCrop(await resizeImage(file), { ...DEFAULT_CROP_PARAMS }); } catch (err) { toast(err.message); }
+    });
+  }
+
+  // Unter dem großen Bild: Ausschnitt ändern, oder "Foto hinzufügen", wenn das Foto fehlt
+  const imageRow = wine.photo
+    ? !archived && h('div', { class: 'crop-row' },
+      wineImage(wine, { className: 'round-preview small', alt: 'Bild im Regal' }),
+      h('div', { class: 'crop-row-text' },
+        h('strong', {}, 'Bild im Regal'),
+        h('span', { class: 'muted small' }, 'So erscheint der Wein im Regal.')),
+      h('button', { class: 'btn', onclick: () => changeCrop() }, 'Zuschnitt ändern'))
+    : h('div', { class: 'crop-row' },
+      h('div', { class: 'crop-row-text' },
+        h('strong', {}, 'Foto hinzufügen'),
+        h('span', { class: 'muted small' }, wine.imageUnreadable
+          ? 'Ein Bild lässt sich gerade nicht lesen. Schließe die App ganz und öffne sie noch einmal. Hilft das nicht: neu aufnehmen oder ein Backup importieren.'
+          : 'Zu diesem Wein gibt es noch kein Foto.')),
+      h('button', { class: 'btn', onclick: () => cameraInput.click() }, 'Aufnehmen'),
+      h('button', { class: 'btn', onclick: () => libraryInput.click() }, 'Aus Fotos'));
+
+  // Durchschnitt und Verlauf aller Verkostungen; jede lässt sich (nach)bewerten
+  function ratingCard() {
+    if (!wine.tastings?.length) return null;
+    const r = averageRating(wine);
+    const rate = async (t) => {
+      try { if (await rateTasting(wine, t.id)) { toast('Bewertung gespeichert'); window.dispatchEvent(new Event('wr:refresh')); } }
+      catch (err) { toast(err.message); }
+    };
+    return h('div', { class: 'card tastings' },
+      h('div', { class: 'row' }, h('strong', {}, 'Bewertung'),
+        r ? h('span', { class: 'rating big-rating' }, `${stars(r.average)} ${formatRating(r.average)}`)
+          : h('span', { class: 'muted' }, 'noch keine')),
+      sortTastings(wine.tastings).map((t) => h('div', { class: 'tasting' },
+        h('div', { class: 'tasting-head' },
+          h('span', { class: 'muted small' }, t.date ? fmtDate(t.date) : 'Frühere Bewertung'),
+          t.rating != null && h('span', { class: 'rating', 'aria-label': `${t.rating} von 5 Sternen` }, stars(t.rating))),
+        t.note && h('p', { class: 'notes' }, t.note),
+        h('button', { class: 'btn small' + (t.rating == null ? ' primary' : ''), onclick: () => rate(t) }, t.rating == null ? 'Jetzt bewerten' : 'Ändern'))));
+  }
 
   async function onDelete() {
     const ok = await dialog({
@@ -88,14 +129,8 @@ export async function createDetailView(config, id) {
     h('header', { class: 'view-header' },
       h('button', { class: 'back', onclick: () => history.back() }, '‹ Zurück'),
       h('h1', {}, wine.name)),
-    photoImg(wine.photo, wine.name, 'detail-photo'),
-    !archived && wine.photo && h('div', { class: 'crop-row' },
-      h('img', { class: 'round-preview small', src: blobUrl(wine.crop || wine.photo), alt: 'Bild im Regal' }),
-      h('div', { class: 'crop-row-text' },
-        h('strong', {}, 'Bild im Regal'),
-        h('span', { class: 'muted small' }, 'So erscheint der Wein im Regal.')),
-      h('button', { class: 'btn', onclick: () => changeCrop() }, 'Zuschnitt ändern'),
-      cameraInput),
+    wineImage(wine, { prefer: 'photo', className: 'detail-photo' }),
+    imageRow, cameraInput, libraryInput,
     h('div', { class: 'detail-badges' }, typeBadge(wine.type),
       archived ? h('span', { class: 'status archived' }, 'Getrunken') : statusBadge(wine)),
 
@@ -111,7 +146,7 @@ export async function createDetailView(config, id) {
     h('div', { class: 'card' }, rows.map(([k, v]) =>
       h('div', { class: 'row top' }, h('span', { class: 'muted' }, k), h('span', { class: 'right' }, String(v))))),
 
-    wine.notes && h('div', { class: 'card' }, h('strong', {}, 'Verkostungsnotiz'), h('p', { class: 'notes' }, wine.notes)),
+    ratingCard(),
 
     h('div', { class: 'detail-actions' },
       !archived && h('a', { class: 'btn big grow', href: `#/wein/${wine.id}/bearbeiten` }, 'Bearbeiten'),

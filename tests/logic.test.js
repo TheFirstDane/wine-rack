@@ -209,22 +209,6 @@ test('Archivieren: letzte Flasche → Archiv mit Datum, Platz frei', () => {
   assert.equal(occupiedMap([wine]).size, 0);
 });
 
-test('Archivieren: Bewertung und Notiz sind optional und werden übernommen', () => {
-  const w = stored({ count: 1, notes: 'alt' });
-  const plain = drinkBottle(w, null, { now: NOW }).wine;
-  assert.equal(plain.notes, 'alt');
-  assert.equal(plain.rating, undefined);
-  const rated = drinkBottle(w, null, { now: NOW, rating: 4, notes: '  Wunderbar  ' }).wine;
-  assert.equal(rated.rating, 4);
-  assert.equal(rated.notes, 'Wunderbar');
-});
-
-test('Archivieren: Bewertung und Notiz zählen nur bei der letzten Flasche', () => {
-  const { wine } = drinkBottle(stored({ count: 2 }), null, { now: NOW, rating: 5, notes: 'x' });
-  assert.equal(wine.rating, undefined);
-  assert.equal(wine.status, 'active');
-});
-
 test('Archivieren: archivierter Wein kann nicht erneut getrunken werden', () => {
   assert.throws(() => drinkBottle(stored({ status: 'archived', count: 0 })), /nichts mehr/);
 });

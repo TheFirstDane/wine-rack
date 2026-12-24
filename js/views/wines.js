@@ -1,11 +1,12 @@
 // Weinliste mit Suche, Filtern (Typ, Land, Trinkfenster) und Sortierung.
 // Außerdem gemeinsame Bausteine für Karten, die auch Archiv und Detail nutzen.
 
-import { h, blobUrl } from '../ui.js';
+import { h } from '../ui.js';
+import { wineImage } from '../images.js';
 import { icon } from '../icons.js';
 import { getAllWines } from '../db.js';
 import { WINE_TYPES } from '../constants.js';
-import { drinkingStatus, filterWines, sortWines, uniqueCountries, WINDOW_OPTIONS, SORT_OPTIONS } from '../logic.js';
+import { drinkingStatus, averageRating, formatRating, filterWines, sortWines, uniqueCountries, WINDOW_OPTIONS, SORT_OPTIONS } from '../logic.js';
 
 const typeInfo = Object.fromEntries(WINE_TYPES.map((t) => [t.key, t]));
 
@@ -20,15 +21,16 @@ export const fmtDate = (iso) => (iso ? new Date(iso + 'T00:00:00').toLocaleDateS
 // "★★★☆☆" für eine Bewertung von 0–5
 export const stars = (n) => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n));
 
-// Kleiner Helfer: Blob → Bild-Element (die URL wird mit der Ansicht wieder freigegeben, siehe ui.js)
-export function photoImg(blob, alt, cls = '') {
-  if (!blob) return h('div', { class: `${cls} no-photo`, role: 'img', 'aria-label': `Kein Foto: ${alt}` }); // statt kaputtem Bild
-  return h('img', { class: cls, alt, loading: 'lazy', src: blobUrl(blob) });
-}
-
 export function typeBadge(typeKey) {
   const t = typeInfo[typeKey] || typeInfo.other;
   return h('span', { class: 'badge', style: { '--chip-color': `var(${t.cssVar})` } }, h('span', { class: 'dot' }), t.label);
+}
+
+// Durchschnittsbewertung am Weinkärtchen ("★★★★☆ 4,5"); nichts, wenn noch nicht bewertet.
+export function ratingLine(wine) {
+  const r = averageRating(wine);
+  return r ? h('span', { class: 'rating', 'aria-label': `Bewertung ${formatRating(r.average)} von 5 Sternen` },
+    `${stars(r.average)} ${formatRating(r.average)}`) : null;
 }
 
 // Pille "Trinkreif" usw.; nichts, wenn kein Trinkfenster angegeben ist.
@@ -99,10 +101,11 @@ export async function createWinesView() {
       return;
     }
     list.replaceChildren(...shown.map((w, i) => h('a', { class: 'wine-card', href: `#/wein/${w.id}`, 'data-wine-id': w.id, style: { '--i': Math.min(i, 12) } },
-      photoImg(w.crop || w.photo, w.name, 'wine-thumb'),
+      wineImage(w, { className: 'wine-thumb', lazy: true }),
       h('div', { class: 'wine-card-body' },
         h('strong', { class: 'wine-name' }, w.name),
         h('span', { class: 'muted small' }, [w.winery, w.vintage].filter(Boolean).join(' · ') || 'ohne Weingut'),
+        ratingLine(w),
         h('div', { class: 'wine-card-meta' }, typeBadge(w.type), statusBadge(w),
           w.bottleSize !== '0,75 l' && h('span', { class: 'muted small' }, w.bottleSize))),
       h('div', { class: 'count-pill', 'aria-label': `${w.count} Flaschen` }, String(w.count), h('span', {}, '×')))));

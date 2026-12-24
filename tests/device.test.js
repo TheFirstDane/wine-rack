@@ -109,11 +109,6 @@ test('Backup: enthält keine Geräteauswahl, und Export/Import-Code kennt sie ni
   }
 });
 
-test('Datenmodell bleibt bei Version 2 (Geräteauswahl braucht keine Migration)', async () => {
-  const { SCHEMA_VERSION } = await import('../js/migrations.js');
-  assert.equal(SCHEMA_VERSION, 2);
-});
-
 // ---- Kopf der Seite und Manifest ----
 
 test('index.html: viewport-fit=cover und Icon für den Home-Bildschirm', () => {

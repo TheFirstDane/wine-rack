@@ -98,3 +98,20 @@ Zuerst auf dem iPhone, dann auf dem iPad. Notiere das Gerät.
 - [ ] **Backup iPhone → iPad**: Export auf dem iPhone, Import auf dem iPad: Weine, Fotos und Zuschnitte da, die Geräteauswahl des iPads ist unverändert
 - [ ] Flugmodus: alles funktioniert weiter, auch nach dem Update
 
+## 10. Neu in 0.7.0: Bilder reparieren und Bewertungen
+
+**Vor dem Update** auf dem betroffenen iPhone: nichts bearbeiten, trinken oder zuschneiden. Vorhandene Backup-Dateien aufheben.
+
+- [ ] Update einspielen (Banner „Neue Version verfügbar“), App danach **ganz schließen und zweimal neu öffnen**
+- [ ] Welche Weine zeigen wieder ein Bild, welche nicht? Notieren
+- [ ] Wo ein Bild fehlt: Einstellungen, **Backup importieren**, **Zusammenführen** mit einem alten Backup. Die App meldet „fehlende Bilder ergänzt“
+- [ ] Sonst im Wein-Detail **Foto hinzufügen**
+- [ ] Neuen Wein mit Foto einlagern, dann **bearbeiten und speichern**, mehrmals: Bild bleibt in Detail, Regal und Liste
+- [ ] Mit neuem Foto speichern, nur Zuschnitt ändern, nur Text ändern, Lagerplatz und Anzahl ändern: Bild bleibt jedes Mal
+- [ ] App schließen und neu öffnen; Flugmodus: alle Bilder da
+- [ ] **Trinken**: Bewertungsblatt erscheint, Sterne und Notiz speichern. Auch bei der letzten Flasche
+- [ ] „Später“ wählen: im Detail und Archiv „Jetzt bewerten“, nachträglich bewerten und ändern
+- [ ] Alte Weine mit früherer Bewertung zeigen Sterne und Notiz
+- [ ] Filter **Mindestbewertung** im Regal
+- [ ] Backup exportieren und wieder importieren: Bilder und Bewertungen sind da
+

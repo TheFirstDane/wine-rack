@@ -1,0 +1,371 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wine rack – Bildprüfung</title>
+<!--
+  Prüfskript für die Weinbilder. Es lädt die echte App in einen Rahmen, bedient sie wie ein Nutzer und
+  kontrolliert nach jedem Schritt, dass jedes Bild wirklich geladen ist.
+
+  ACHTUNG: Es LÖSCHT alle Wine-rack-Daten dieser Adresse. Nur auf localhost ausführen:
+    python3 -m http.server 8080   und dann   http://localhost:8080/tests/browser/images.html
+-->
+<style>body{font:14px/1.4 -apple-system,sans-serif;margin:8px}iframe{width:390px;height:520px;border:1px solid #999}
+pre{white-space:pre-wrap}.f{color:#c00;font-weight:700}</style>
+<button id="start">Prüfung starten (löscht die Daten auf localhost)</button>
+<div><iframe id="app"></iframe></div>
+<pre id="out"></pre>
+<script type="module">
+const out = document.getElementById('out');
+const frame = document.getElementById('app');
+const report = new URLSearchParams(location.search).has('report'); // Ergebnisse zusätzlich an den Testserver
+let failed = 0;
+
+async function log(text, bad = false) {
+  const line = document.createElement('div');
+  if (bad) line.className = 'f';
+  line.textContent = text;
+  out.append(line);
+  if (report) await fetch('/__log', { method: 'POST', body: text });
+}
+const result = async (name, ok, detail = '') => {
+  if (!ok) failed++;
+  await log(`${ok ? 'BESTANDEN' : 'NICHT BESTANDEN'}: ${name}${detail ? ` (${detail})` : ''}`, !ok);
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, what, ms = 8000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`Zeitüberschreitung: ${what}`);
+    await sleep(60);
+  }
+}
+
+const win = () => frame.contentWindow;
+const $ = (s) => win().document.querySelector(s);
+const $$ = (s) => [...win().document.querySelectorAll(s)];
+const appModule = (path) => win().eval(`import('${new URL(path, new URL('../../', location.href))}')`);
+const button = (label, scope = '') => $$(`${scope} button, ${scope} a.btn`).find((b) => b.textContent.trim().startsWith(label));
+const click = async (label, scope) => (await waitFor(() => button(label, scope), `Knopf „${label}“`)).click();
+
+const openApp = async (hash = '#/regal') => {
+  frame.src = 'about:blank';
+  await sleep(100);
+  frame.src = `../../index.html${hash}`;
+  await waitFor(() => win().location.pathname.endsWith('index.html') && ($('#app .view') || $('#app .setup')), 'App-Start');
+  await sleep(400);
+};
+const go = async (hash) => { win().location.hash = hash; await sleep(700); };
+
+// Ein Bild mit Farbfläche, wie ein Foto von der Kamera
+const jpeg = (color, w = 900, hg = 600) => new Promise((resolve) => {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = hg;
+  const g = c.getContext('2d');
+  g.fillStyle = color; g.fillRect(0, 0, w, hg);
+  g.fillStyle = '#fff'; g.fillRect(w / 3, hg / 4, w / 3, hg / 2);
+  c.toBlob(resolve, 'image/jpeg', 0.8);
+});
+
+// ---- Kontrolle: jedes <img> der App ist geladen -------------------------------------------
+async function brokenImages() {
+  const imgs = $$('#app img, .cropper img').filter((i) => !i.closest('[hidden]'));
+  imgs.forEach((i) => { i.loading = 'eager'; });
+  const bad = [];
+  for (const img of imgs) {
+    try { await waitFor(() => img.complete, 'Bild lädt', 3000); } catch { bad.push(`${img.className} lädt nicht`); continue; }
+    if (img.isConnected && !img.naturalWidth) bad.push(img.className || img.alt);
+  }
+  return { count: imgs.length, bad };
+}
+async function expectImages(name, atLeast = 1) {
+  await sleep(300);
+  const { count, bad } = await brokenImages();
+  await result(name, !bad.length && count >= atLeast, `${count} Bilder${bad.length ? `, kaputt: ${bad.join(', ')}` : ''}`);
+}
+// Alle Ansichten, in denen ein Wein vorkommt
+// Im Regal muss genau für jede Flasche mit Platz ein Bild stehen (Zahl aus der Datenbank)
+async function shelfBottles() {
+  const db = await appModule('js/db.js');
+  return (await db.getAllWines()).filter((w) => w.status !== 'archived').reduce((a, w) => a + w.places.length, 0);
+}
+async function expectShelf(name) {
+  const expected = await shelfBottles();
+  await sleep(300);
+  const { bad } = await brokenImages();
+  const shown = $$('.slot .slot-img').filter((i) => i.tagName === 'IMG').length;
+  await result(name, !bad.length && shown === expected, `${shown} von ${expected} Plätzen mit Bild${bad.length ? `, kaputt: ${bad.join(', ')}` : ''}`);
+}
+async function expectEverywhere(name, id) {
+  await go('#/regal'); await expectShelf(`${name}: Regal`);
+  await go('#/weine'); await expectImages(`${name}: Weinliste`);
+  await go(`#/wein/${id}`); await expectImages(`${name}: Detail`, 2);
+}
+
+// Gespeicherte Bytes eines Weins direkt aus der Datenbank
+async function stored(id) {
+  const db = await new Promise((r) => { const q = indexedDB.open('wine-rack'); q.onsuccess = () => r(q.result); });
+  const rec = await new Promise((r) => { const q = db.transaction('wines').objectStore('wines').get(id); q.onsuccess = () => r(q.result); });
+  db.close();
+  return rec;
+}
+const bytes = (img) => (img && img.data instanceof ArrayBuffer ? new Uint8Array(img.data).join(',') : null);
+
+async function pickPhoto(color) {
+  const blob = await jpeg(color);
+  const input = await waitFor(() => $$('input[type=file]').find((i) => i.hasAttribute('capture')), 'Kamera-Eingabe');
+  const dt = new (win().DataTransfer)();
+  dt.items.add(new (win().File)([blob], 'foto.jpg', { type: 'image/jpeg' }));
+  input.files = dt.files;
+  input.dispatchEvent(new (win().Event)('change'));
+  await waitFor(() => $('.cropper') && $('.crop-img')?.naturalWidth, 'Zuschnitt');
+}
+async function acceptCrop(zoom) {
+  if (zoom) { const s = $('.crop-zoom'); s.value = String(zoom); s.dispatchEvent(new (win().Event)('input')); }
+  await click('Übernehmen', '.cropper');
+  await waitFor(() => !$('.cropper'), 'Zuschnitt zu');
+  await sleep(500);
+}
+function setField(label, value) {
+  const f = $$('.field').find((x) => x.textContent.trim().startsWith(label));
+  const el = f.querySelector('input,textarea,select');
+  el.value = value;
+  el.dispatchEvent(new (win().Event)('input', { bubbles: true }));
+}
+async function submit() {
+  const before = win().location.hash;
+  $('button[type=submit]').click();
+  await waitFor(() => win().location.hash !== before, 'Speichern');
+  await sleep(700);
+}
+// Bewertungsblatt schließen, falls eines erscheint
+async function closeRating() {
+  await sleep(500);
+  button('Später', '.overlay')?.click();
+  await sleep(500);
+}
+
+// ---- Altbestand wie in Version 0.6.0 (Bilder als Blob in IndexedDB) ----------------------------
+async function seedOldData() {
+  localStorage.clear();
+  await new Promise((r) => { const q = indexedDB.deleteDatabase('wine-rack'); q.onsuccess = q.onerror = q.onblocked = r; });
+  const db = await new Promise((resolve) => {
+    const q = indexedDB.open('wine-rack', 2);
+    q.onupgradeneeded = () => {
+      q.result.createObjectStore('meta', { keyPath: 'key' });
+      q.result.createObjectStore('wines', { keyPath: 'id', autoIncrement: true }).createIndex('status', 'status');
+    };
+    q.onsuccess = () => resolve(q.result);
+  });
+  const config = { version: 1, shelves: [{ id: 's1', name: 'Fach 1', slots: 6, zone: 'upper' }, { id: 's2', name: 'Fach 2', slots: 6, zone: 'lower' }] };
+  const base = { winery: 'Testgut', bottleSize: '0,75 l', status: 'active', drunkAt: null, origin: 'bought', storedAt: '2026-05-01', cropParams: { cx: 0.5, cy: 0.5, zoom: 1 }, vintage: 2019 };
+  const wines = [
+    { ...base, id: 1, name: 'Alt mit Bild', type: 'red', count: 3, places: [{ shelfId: 's1', slot: 1 }, { shelfId: 's1', slot: 2 }], rating: 4.5, notes: 'Sehr schön', photo: await jpeg('#800020'), crop: await jpeg('#106010', 400, 400) },
+    { ...base, id: 2, name: 'Alt ohne Zuschnitt', type: 'white', count: 1, places: [{ shelfId: 's1', slot: 3 }], photo: await jpeg('#806000'), crop: null },
+    { ...base, id: 3, name: 'Beschädigt', type: 'rose', count: 2, places: [{ shelfId: 's2', slot: 1 }], photo: await jpeg('#202080'), crop: await jpeg('#202080', 400, 400) },
+  ];
+  await new Promise((resolve) => {
+    const t = db.transaction(['meta', 'wines'], 'readwrite');
+    t.objectStore('meta').put({ key: 'shelfConfig', value: config });
+    t.objectStore('meta').put({ key: 'schemaVersion', value: 2 });
+    wines.forEach((w) => t.objectStore('wines').put(w));
+    t.oncomplete = resolve;
+  });
+  db.close();
+}
+
+// Wie beim alten "Bearbeiten": gelesenen Eintrag zurückschreiben (auf Safari gehen die Bilder verloren)
+async function damageWine(id) {
+  const db = await new Promise((r) => { const q = indexedDB.open('wine-rack'); q.onsuccess = () => r(q.result); });
+  const old = await new Promise((r) => { const q = db.transaction('wines').objectStore('wines').get(id); q.onsuccess = () => r(q.result); });
+  for (const blob of [old.photo, old.crop]) {
+    const url = URL.createObjectURL(blob);
+    await new Promise((r) => { const img = new Image(); img.onload = img.onerror = r; img.src = url; });
+    await blob.arrayBuffer();
+    URL.revokeObjectURL(url);
+  }
+  await new Promise((r) => { const t = db.transaction('wines', 'readwrite'); t.objectStore('wines').put(old); t.oncomplete = r; });
+  let lost = false;
+  const again = await new Promise((r) => { const q = db.transaction('wines').objectStore('wines').get(id); q.onsuccess = () => r(q.result); });
+  try { await again.photo.arrayBuffer(); } catch { lost = true; }
+  db.close();
+  await log(lost ? 'Info: Dieser Browser verliert Bilder beim Zurückschreiben (WebKit-Fehler nachgestellt).'
+    : 'Info: Dieser Browser verliert beim Zurückschreiben keine Bilder.');
+  return lost;
+}
+
+async function run() {
+  await log(navigator.userAgent);
+  // Schritt 1 legt den Altbestand an und lädt die Seite neu: erst dann liegen die Bilder als Dateien
+  // vor (so wie auf dem iPhone, wenn die App später wieder geöffnet wird).
+  if (!sessionStorage.seeded) {
+    await seedOldData();
+    sessionStorage.seeded = '1';
+    location.reload();
+    return;
+  }
+  sessionStorage.removeItem('seeded');
+  const lost = await damageWine(3);
+
+  // ---- 1. App-Update: Altbestand wird umgewandelt ----
+  await openApp();
+  await sleep(1200);
+  const a = await stored(1);
+  await result('Update: alte Bilder als Bytes gespeichert', !!bytes(a.photo) && !!bytes(a.crop));
+  await result('Update: alte Bewertung 4,5 wurde 5 Sterne mit Notiz', a.tastings?.[0]?.rating === 5 && a.tastings[0].note === 'Sehr schön' && !('rating' in a));
+  await result('Update: fehlender Zuschnitt wurde erzeugt', !!bytes((await stored(2)).crop));
+  await expectEverywhere('Nach Update', 1);
+  await go('#/wein/3');
+  if (lost) {
+    await result('Beschädigter Wein: Platzhalter statt Fragezeichen', !!$('.detail-photo.no-photo') && !(await brokenImages()).bad.length);
+    await result('Beschädigter Wein: bietet „Foto hinzufügen“', !!button('Aufnehmen'));
+    await pickPhoto('#5020a0'); await acceptCrop(); await sleep(600);
+    await expectImages('Beschädigter Wein: Foto neu hinzugefügt', 2);
+  } else {
+    await expectImages('Wein 3 (hier unbeschädigt)', 2);
+  }
+
+  // ---- 2. Bearbeiten ----
+  const keep = async () => { const r = await stored(1); return [bytes(r.photo), bytes(r.crop)]; };
+  let [photo0, crop0] = await keep();
+  await go('#/wein/1/bearbeiten'); await expectImages('Bearbeiten-Formular');
+  await submit();
+  let [photo1, crop1] = await keep();
+  await result('Speichern ohne Änderung: Bilder unverändert', photo0 === photo1 && crop0 === crop1);
+  await expectEverywhere('Speichern ohne Änderung', 1);
+
+  await go('#/wein/1/bearbeiten');
+  setField('Weinname', 'Alt mit Bild (neu benannt)'); setField('Jahrgang', '2020');
+  await submit();
+  [photo1, crop1] = await keep();
+  await result('Nur Text ändern: Bilder unverändert', photo0 === photo1 && crop0 === crop1);
+  await expectEverywhere('Nur Text ändern', 1);
+
+  await go('#/wein/1/bearbeiten');
+  await pickPhoto('#008080'); await acceptCrop();
+  await submit();
+  [photo1, crop1] = await keep();
+  await result('Mit neuem Foto: beide Bilder ersetzt', !!photo1 && photo1 !== photo0 && crop1 !== crop0);
+  await expectEverywhere('Mit neuem Foto', 1);
+
+  [photo0, crop0] = await keep();
+  await go('#/wein/1');
+  await click('Zuschnitt ändern');
+  await waitFor(() => $('.crop-img')?.naturalWidth, 'Zuschnitt');
+  await acceptCrop(2.5);
+  [photo1, crop1] = await keep();
+  await result('Nur Zuschnitt ändern: Foto bleibt, Ausschnitt neu', photo0 === photo1 && crop0 !== crop1);
+  await expectEverywhere('Nur Zuschnitt ändern', 1);
+
+  // ---- 3. Lagerplatz, Anzahl, mehrere Flaschen ----
+  [photo0, crop0] = await keep();
+  await go('#/wein/1/bearbeiten');
+  $$('.stepper button')[1].click(); $$('.stepper button')[1].click(); // Anzahl 3 → 5
+  await click('Leeren');
+  const pick = $$('.picker .slot:not([disabled])');
+  [pick[3], pick[5], pick[pick.length - 1]].forEach((s) => s.click());
+  await submit();
+  const moved = await stored(1);
+  await result('Anzahl und Lagerplätze ändern (3 Plätze, 5 Flaschen)', moved.count === 5 && moved.places.length === 3, `${moved.count} / ${moved.places.length}`);
+  [photo1, crop1] = await keep();
+  await result('Lagerplatz ändern: Bilder unverändert', photo0 === photo1 && crop0 === crop1);
+  await expectEverywhere('Lagerplatz und Anzahl', 1);
+
+  // ---- 4. Einlagern ----
+  await go('#/einlagern');
+  setField('Weinname', 'Ohne Foto'); $('.chip[data-type=red]').click();
+  $('button[type=submit]').click(); await sleep(700);
+  await result('Einlagern ohne Foto wird abgelehnt (Pflichtfeld)', win().location.hash === '#/einlagern' && /Foto/.test($$('.field-error').map((e) => e.textContent).join(' ')));
+  await pickPhoto('#b05000'); await acceptCrop();
+  setField('Weinname', 'Neu mit Foto');
+  await submit();
+  const newId = Number(win().location.hash.split('/')[2]);
+  await expectEverywhere('Einlagern mit Foto', newId);
+  await go('#/einlagern');
+  await pickPhoto('#406080'); await acceptCrop(3);
+  setField('Weinname', 'Neu mit Zuschnitt'); $('.chip[data-type=white]').click();
+  $$('.picker .slot:not([disabled])')[0].click();
+  await submit();
+  await expectEverywhere('Einlagern mit Zuschnitt und Platz', Number(win().location.hash.split('/')[2]), 7);
+
+  // ---- 5. Trinken und Archiv ----
+  [photo0, crop0] = await keep();
+  await go('#/wein/1');
+  await click('Wein trinken'); await sleep(400);
+  $$('.dialog button')[0].click(); // erste Flasche mit Platz bzw. „Prost!“
+  await waitFor(() => $('.rating-overlay'), 'Bewertungsblatt');
+  const small = $$('.rating-overlay button').filter((b) => b.getBoundingClientRect().height < 43.5).length;
+  await result('Bewertungsblatt erscheint, alle Knöpfe mindestens 44 pt', !small && $$('.rating-overlay .star').length === 5);
+  $$('.rating-overlay .star')[3].click();
+  $('.rating-overlay textarea').value = 'Aus dem Prüfskript';
+  await click('Speichern', '.rating-overlay');
+  await sleep(900);
+  const drunk = (await stored(1)).tastings.at(-1);
+  await result('Sterne und Notiz sind gespeichert', drunk.rating === 4 && drunk.note === 'Aus dem Prüfskript', `${drunk.rating}`);
+  await go('#/wein/1');
+  await result('Detail: Durchschnitt 4,5 und zwei Einträge', $('.big-rating')?.textContent.includes('4,5') && $$('.tasting').length === 2, $('.big-rating')?.textContent);
+  await go('#/weine');
+  await result('Weinliste zeigt den Durchschnitt', $$('.wine-card .rating').some((e) => e.textContent.includes('4,5')));
+  [photo1, crop1] = await keep();
+  await result('Trinken: Bilder unverändert', photo0 === photo1 && crop0 === crop1);
+  await expectEverywhere('Trinken', 1);
+  await go(`#/wein/${newId}`);
+  await click('Wein trinken'); await sleep(400);
+  ($$('.dialog button').find((b) => /Prost|Archiv/.test(b.textContent)) || $$('.dialog button')[0]).click();
+  await closeRating();
+  await go('#/archiv'); await expectImages('Archiv');
+  await result('„Später“: im Archiv steht „Jetzt bewerten“', $$('.archive-card .to-rate').length === 1);
+  await go(`#/wein/${newId}`);
+  await click('Jetzt bewerten'); await waitFor(() => $('.rating-overlay'), 'Bewertungsblatt');
+  $$('.rating-overlay .star')[1].click();
+  await click('Speichern', '.rating-overlay'); await sleep(900);
+  await go('#/archiv');
+  await result('Nachträglich bewertet: Archiv zeigt die Sterne', $$('.archive-card .rating').some((e) => e.textContent.includes('★★☆☆☆')));
+  await go(`#/wein/${newId}`); await expectImages('Detail eines archivierten Weins', 1);
+
+  // ---- 6. Suche und Filter ----
+  await go('#/regal');
+  const search = $('.search-input');
+  search.value = 'Alt'; search.dispatchEvent(new (win().Event)('input'));
+  await expectShelf('Regal mit Suche');
+  $('.search-clear').click();
+  await click('Filter'); await sleep(400);
+  $('.sheet .chip[data-type=white]').click();
+  await expectShelf('Regal mit Filter');
+  $('.sheet-head button').click(); await sleep(400);
+  await click('Zurücksetzen');
+
+  // ---- 7. Neustart ----
+  await openApp();
+  await expectEverywhere('Nach Neustart der App', 1);
+  await go('#/archiv'); await expectImages('Archiv nach Neustart');
+
+  // ---- 8. Backup ----
+  const db = await appModule('js/db.js');
+  const { createBackup, parseBackup } = await appModule('js/backup.js');
+  const wines = await db.getAllWines();
+  const config = await db.getShelfConfig();
+  const text = JSON.stringify(await createBackup({ wines, shelfConfig: config, appVersion: 'test' }));
+  const exported = JSON.parse(text).wines;
+  await result('Backup-Export enthält alle Bilder', exported.every((w) => w.photo && w.crop), `${exported.length} Weine`);
+  const parsed = parseBackup(text);
+  await result('Backup-Datei wird akzeptiert', parsed.ok, parsed.error);
+  await result('Backup enthält die Verkostungen', parsed.data.wines.flatMap((w) => w.tastings).length === wines.flatMap((w) => w.tastings).length && wines.flatMap((w) => w.tastings).length >= 3);
+  await db.importData({ wines: parsed.data.wines, shelfConfig: parsed.data.shelfConfig, replace: true });
+  await openApp('#/regal');
+  await expectShelf('Nach Import: Regal');
+  await go('#/weine'); await expectImages('Nach Import: Weinliste', 3);
+  await go('#/archiv'); await expectImages('Nach Import: Archiv');
+
+  await log(failed ? `FERTIG: ${failed} Prüfung(en) nicht bestanden.` : 'FERTIG: alle Prüfungen bestanden.', !!failed);
+}
+
+const start = async () => {
+  document.getElementById('start').disabled = true;
+  try { await run(); } catch (err) { await log(`ABBRUCH: ${err.message}`, true); await log('FERTIG mit Abbruch', true); }
+};
+document.getElementById('start').addEventListener('click', start);
+if (new URLSearchParams(location.search).has('auto') || sessionStorage.seeded) start();
+</script>

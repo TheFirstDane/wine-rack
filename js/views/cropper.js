@@ -7,7 +7,7 @@
 //   { retake: true } – "Neu aufnehmen"
 //   null             – abgebrochen (✕)
 
-import { h, nextFrame } from '../ui.js';
+import { h, nextFrame, toast } from '../ui.js';
 import { normalizeCrop, MAX_CROP_ZOOM } from '../logic.js';
 import { DEFAULT_CROP_PARAMS } from '../constants.js';
 
@@ -114,6 +114,8 @@ export function openCropper({ blob, params = DEFAULT_CROP_PARAMS }) {
 
     document.body.append(overlay);
     nextFrame(() => overlay.classList.add('show'));
+
+    img.onerror = () => { toast('Das Foto lässt sich nicht laden.'); close(null); };
 
     img.decode().catch(() => {}).then(() => {
       w = img.naturalWidth;

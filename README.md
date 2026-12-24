@@ -15,6 +15,7 @@ Reines HTML, CSS und JavaScript (ES-Module), kein Build-Schritt, keine Abhängig
 | `js/logic.js`, `js/backup.js`, `js/migrations.js` | reine Logik (ohne Browser, in Node getestet) |
 | `js/db.js` | IndexedDB-Schicht |
 | `js/update.js`, `sw.js` | Service Worker und Update-Mechanismus |
+| `js/images.js` | Bild-Speicherformat (Bytes statt Blob), Anzeige und Platzhalter |
 | `js/device.js`, `js/nav.js` | Geräteprofile (Handy kompakt, Handy groß, Tablet) und Navigationszustand |
 | `manifest.webmanifest`, `icons/` | PWA-Grundlage |
 | `tests/` | Tests (reines Node.js) |
@@ -80,6 +81,22 @@ Die App passt sich dem Gerät an. Einstellungen, **Gerät und Darstellung** (obe
 - **Falsche Wahl**: „Tablet“ auf einem Handy fällt auf das Handy-Layout zurück (mit Hinweis). Ein Handy-Profil auf dem iPad bleibt eine zentrierte Spalte, nichts wird gestreckt oder abgeschnitten.
 - **Nur lokal**: Die Auswahl liegt nur auf dem jeweiligen Gerät (`localStorage`). Sie ist nicht im Backup und wird beim Import nicht überschrieben, ein Backup lässt sich also vom iPhone auf das iPad übertragen.
 - **Technik**: `js/device.js` setzt `data-device` am `<html>`-Element; das CSS (`css/style.css`, Abschnitt „Geräteprofile“) steuert alles über Variablen und `rem`. Neue Layout-Anpassungen gehören dorthin.
+
+## Bewertungen
+
+Nach jeder getrunkenen Flasche fragt die App nach 1 bis 5 Sternen und einer Notiz („Speichern“ oder „Später“). Jede Flasche ist ein eigener Eintrag (`tastings`). Im Detail stehen Durchschnitt und Verlauf, in Liste und Archiv der Durchschnitt. Eine Bewertung lässt sich nachholen oder ändern. Die frühere „Persönliche Bewertung“ und die „Verkostungsnotiz“ wurden beim Update in einen solchen Eintrag umgewandelt.
+
+## Warum Bilder als Bytes gespeichert werden
+
+Safari (iOS) kann die Datei hinter einem gespeicherten Blob verlieren, wenn ein gelesener Eintrag wieder gespeichert wird: Das Bild erscheint dann als Fragezeichen. Deshalb liegen Bilder in IndexedDB als `{ type, data: ArrayBuffer }`; `js/db.js` wandelt beim Lesen und Schreiben um. **Nie einen Blob direkt in die Datenbank legen.** Ein vorhandenes Bild wird außerdem nie durch „nichts“ überschrieben.
+
+Prüfskript (bedient die echte App und kontrolliert jedes Bild; **löscht die Daten dieser Adresse**, nur lokal ausführen):
+
+```bash
+python3 -m http.server 8080
+```
+
+Dann `http://localhost:8080/tests/browser/images.html` öffnen (am besten auch in Safari) und auf „Prüfung starten“ tippen.
 
 ## Update einspielen
 

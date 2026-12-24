@@ -1,6 +1,7 @@
 // Formular "Wein einlagern" (neu) und "Wein bearbeiten" (vorhandenen Wein ändern).
 
-import { h, toast, dialog, stepper, blobUrl } from '../ui.js';
+import { h, toast, dialog, stepper } from '../ui.js';
+import { showImage } from '../images.js';
 import { getAllWines, saveWine } from '../db.js';
 import { resizeImage, renderCrop } from '../image.js';
 import { openCropper } from './cropper.js';
@@ -56,6 +57,7 @@ export async function createWineForm({ config, existing, prefillPlace }) {
   errorEls.photo = h('div', { class: 'field-error', role: 'alert' });
 
   const roundPreview = h('img', { class: 'round-preview', alt: 'Runder Ausschnitt des Etiketts' });
+  const cropButton = h('button', { type: 'button', class: 'btn', onclick: () => editCrop() }, 'Zuschnitt ändern');
   const emptyPhoto = h('div', { class: 'photo-empty' },
     h('button', { type: 'button', class: 'photo-btn', onclick: () => cameraInput.click() },
       h('span', { class: 'photo-icon' }, icon('camera')), h('span', { class: 'photo-cta' }, 'Foto aufnehmen'), photoStatus),
@@ -63,16 +65,17 @@ export async function createWineForm({ config, existing, prefillPlace }) {
   const filledPhoto = h('div', { class: 'photo-filled' },
     roundPreview,
     h('div', { class: 'photo-actions' },
-      h('button', { type: 'button', class: 'btn', onclick: () => editCrop() }, 'Zuschnitt ändern'),
+      cropButton,
       h('button', { type: 'button', class: 'btn', onclick: () => cameraInput.click() }, 'Neues Foto'),
       h('button', { type: 'button', class: 'btn', onclick: () => libraryInput.click() }, 'Aus Fotos')));
 
   function showPhotoState() {
-    const has = !!state.photo;
+    const has = !!(state.photo || state.crop);
     emptyPhoto.hidden = has;
     filledPhoto.hidden = !has;
+    cropButton.hidden = !state.photo; // ohne Originalfoto lässt sich nichts neu zuschneiden
     // Rundes Vorschaubild: Zuschnitt, sonst (kurz nach der Migration) das Foto mittig angeschnitten
-    if (has) roundPreview.src = blobUrl(state.crop || state.photo);
+    if (has) showImage(roundPreview, [state.crop, state.photo], () => { emptyPhoto.hidden = false; filledPhoto.hidden = true; });
   }
 
   // Zuschnitt-Schritt für ein Foto; "Neu aufnehmen" öffnet die Kamera erneut.
@@ -163,7 +166,8 @@ export async function createWineForm({ config, existing, prefillPlace }) {
     const raw = { photo: state.photo, crop: state.crop, cropParams: state.cropParams, type: state.type, origin: state.origin, count: state.count, places: picker.getPlaces() };
     for (const [k, el] of Object.entries(inputs)) raw[k] = el.value;
 
-    const { errors, wine } = validateWineInput(raw);
+    // Fehlt das Foto eines vorhandenen Weins schon (verloren), darf man trotzdem andere Angaben ändern
+    const { errors, wine } = validateWineInput(raw, { requirePhoto: !editing || !!existing.photo });
     const placeError = !errors.places && !errors.count
       ? validatePlaces(config, wines, wine.places, wine.count, existing?.id ?? null) : null;
     if (placeError) errors.places = placeError;
@@ -276,9 +280,7 @@ export async function createWineForm({ config, existing, prefillPlace }) {
       text('grapes', 'Rebsorten'),
       h('div', { class: 'two-col' },
         text('abv', 'Alkohol (% vol.)', { inputmode: 'decimal' }),
-        text('rating', 'Bewertung (0–5)', { inputmode: 'decimal' })),
-      text('marketValue', 'Marktwert pro Flasche (€)', { inputmode: 'decimal' }),
-      area('notes', 'Verkostungsnotiz'),
+        text('marketValue', 'Marktwert pro Flasche (€)', { inputmode: 'decimal' })),
       area('pairing', 'Speiseempfehlung')),
 
     h('div', { class: 'form-footer' }, submitBtn));

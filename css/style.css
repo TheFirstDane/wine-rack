@@ -651,4 +651,23 @@ html:not([data-device="tablet"]) .sheet-overlay { align-items: flex-end; }
 .crop-row { flex-wrap: wrap; }
 .crop-row-text { min-width: 8rem; }
 
-.no-photo { background: var(--surface-2); border-radius: .625rem; }
+
+/* Platzhalter statt kaputtem Bild: Farbe des Weintyps mit Flaschenumriss */
+.no-photo { display: block; position: relative; background: color-mix(in srgb, var(--type-color, var(--type-other)) 55%, var(--surface)); }
+.no-photo::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 22%; height: 55%; transform: translate(-50%, -45%);
+  border-radius: 40% 40% 18% 18% / 16% 16% 8% 8%; background: rgba(255, 255, 255, .28);
+}
+.detail-photo.no-photo { width: 100%; height: 13rem; }
+.wine-thumb.no-photo { border-radius: .625rem; }
+.slot-img.no-photo { width: 100%; height: 100%; border-radius: 50%; }
+
+/* Verkostungen */
+.tasting { padding: .75rem 0; border-top: 1px solid var(--border); }
+.tasting-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+.tasting .notes { margin: .25rem 0 .5rem; }
+.tasting .btn { margin-top: .5rem; }
+.big-rating { font-size: 1.15rem; }
+.to-rate { color: var(--accent-strong); font-weight: 600; }
+.rating-overlay .dialog h2 { font-size: 1.2rem; }
+.stars .star { min-width: max(var(--tap), 3rem); }

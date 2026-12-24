@@ -4,7 +4,8 @@
 // Belegte Plätze zeigen das runde Etikett-Bild mit Farbring in der Farbe des Weintyps; ein kleiner
 // Punkt zeigt das Trinkfenster. Suche und Filter dunkeln alle Plätze ab, die nicht passen.
 
-import { h, toast, blobUrl } from '../ui.js';
+import { h, toast } from '../ui.js';
+import { wineImage } from '../images.js';
 import { getAllWines } from '../db.js';
 import { WINE_TYPES, ZONES } from '../constants.js';
 import {
@@ -86,7 +87,7 @@ export async function createShelfView(config) {
     const wine = occupied.get(`${shelf.id}:${slot}`);
     const status = wine ? drinkingStatus(wine) : null;
     const statusText = status ? `, ${STATUS[status].label}` : '';
-    const image = wine && (wine.crop || wine.photo); // das kleine Bild; Foto nur als Übergang nach dem Update
+    const image = wine && (wine.crop || wine.photo); // gibt es überhaupt ein Bild?
     const el = h('button', {
       class: 'slot' + (wine ? ' filled' : '') + (image ? ' has-img' : ''),
       style: wine ? { '--slot-color': `var(${typeVar[wine.type] || '--type-other'})` } : null,
@@ -94,7 +95,9 @@ export async function createShelfView(config) {
       'data-wine-id': wine ? wine.id : null,
       'aria-label': wine ? `${wine.name}, Platz ${slot}${statusText}` : `Platz ${slot}, frei`,
       onclick: () => onSlot(shelf, slot, wine),
-    }, image ? h('img', { class: 'slot-img', src: blobUrl(image), alt: '', draggable: 'false' }) : String(slot));
+    }, image ? null : String(slot));
+    // Lässt sich das Bild nicht laden: farbiger Platz mit Nummer statt kaputtem Bild
+    if (image) el.append(wineImage(wine, { className: 'slot-img', alt: '', onFail: () => { el.classList.remove('has-img'); el.replaceChildren(String(slot)); } }));
     slotRefs.push({ el, wine });
     return el;
   }

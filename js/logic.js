@@ -36,12 +36,13 @@ export const slotKey = (place) => `${place.shelfId}:${place.slot}`;
 // Prüft die Rohwerte aus dem Formular (meist Strings) und baut den Wein.
 // Liefert { errors, wine }; errors ist leer, wenn alles passt.
 // raw.photo muss ein Blob (oder anderes truthy Objekt) sein.
-export function validateWineInput(raw, { now = new Date() } = {}) {
+// requirePhoto: beim Bearbeiten eines Weins, dessen Foto schon fehlt, darf trotzdem gespeichert werden.
+export function validateWineInput(raw, { now = new Date(), requirePhoto = true } = {}) {
   const errors = {};
   const str = (v) => String(v ?? '').trim();
   const thisYear = now.getFullYear();
 
-  if (!raw.photo) errors.photo = 'Bitte ein Foto aufnehmen.';
+  if (requirePhoto && !raw.photo) errors.photo = 'Bitte ein Foto aufnehmen.';
   if (!str(raw.name)) errors.name = 'Bitte den Weinnamen eingeben.';
   if (!WINE_TYPES.some((t) => t.key === raw.type)) errors.type = 'Bitte einen Weintyp wählen.';
 
@@ -75,7 +76,6 @@ export function validateWineInput(raw, { now = new Date() } = {}) {
   const price = num(raw.price, 'price', 0, 1e7);
   const marketValue = num(raw.marketValue, 'marketValue', 0, 1e7);
   const abv = num(raw.abv, 'abv', 0, 100);
-  const rating = num(raw.rating, 'rating', 0, 5);
 
   const origin = raw.origin === 'gift' ? 'gift' : 'bought';
   const places = raw.places || [];
@@ -92,19 +92,20 @@ export function validateWineInput(raw, { now = new Date() } = {}) {
     photo: raw.photo || null,
     country: str(raw.country),
     region: str(raw.region),
-    price, drinkFrom, drinkTo, marketValue, abv, rating,
+    price, drinkFrom, drinkTo, marketValue, abv,
     origin,
     acquiredDate: str(raw.acquiredDate),
     boughtAt: origin === 'bought' ? str(raw.boughtAt) : '',
     giftFrom: origin === 'gift' ? str(raw.giftFrom) : '',
     storedAt: str(raw.storedAt) || todayISO(now),
     grapes: str(raw.grapes),
-    notes: str(raw.notes),
     pairing: str(raw.pairing),
     status: 'active',
     drunkAt: null,
     crop: raw.crop || null,
     cropParams: raw.cropParams ? { ...raw.cropParams } : { ...DEFAULT_CROP_PARAMS },
+    elid: raw.elid || null, // aus der Online-Weinsuche (ELID), sonst leer
+    lwin: raw.lwin || null,
   };
   return { errors, wine };
 }
@@ -137,12 +138,13 @@ export function findMatches(wines, candidate, { ignoreId = null } = {}) {
 export function mergeInto(existing, incoming) {
   const merged = { ...existing };
   for (const [k, v] of Object.entries(incoming)) {
-    if (['id', 'count', 'places', 'photo', 'crop', 'cropParams', 'status', 'drunkAt', 'storedAt'].includes(k)) continue;
+    if (['id', 'count', 'places', 'photo', 'crop', 'cropParams', 'status', 'drunkAt', 'storedAt', 'tastings'].includes(k)) continue;
     const empty = merged[k] == null || merged[k] === '';
     if (empty && v != null && v !== '') merged[k] = v;
   }
   merged.count = existing.count + incoming.count;
   merged.places = [...(existing.places || []), ...(incoming.places || [])];
+  merged.tastings = [...(existing.tastings || []), ...(incoming.tastings || [])];
   return merged;
 }
 
@@ -221,9 +223,9 @@ export function drinkChoices(wine) {
 }
 
 // Entnimmt eine Flasche. place = Platz der Flasche, null = eine Flasche ohne Platz.
-// Der Platz wird frei, die Anzahl sinkt um eins. Bei 0 wird der Wein archiviert
-// (Status, Trinkdatum, optional Bewertung und Notiz). Ändert `wine` nicht, liefert eine Kopie.
-export function drinkBottle(wine, place = null, { now = new Date(), rating = null, notes = '' } = {}) {
+// Der Platz wird frei, die Anzahl sinkt um eins, und für die Flasche entsteht ein Verkostungs-Eintrag
+// (noch ohne Bewertung). Bei 0 wird der Wein archiviert. Ändert `wine` nicht, liefert eine Kopie.
+export function drinkBottle(wine, place = null, { now = new Date(), tastingId = newTastingId() } = {}) {
   if (wine.status === 'archived' || wine.count < 1) throw new Error('Von diesem Wein ist nichts mehr da.');
   const places = [...(wine.places || [])];
 
@@ -237,18 +239,42 @@ export function drinkBottle(wine, place = null, { now = new Date(), rating = nul
     places.splice(0, 1);
   }
 
-  const updated = { ...wine, count: wine.count - 1, places };
+  const tastings = [...(wine.tastings || []), { id: tastingId, date: todayISO(now), rating: null, note: '' }];
+  const updated = { ...wine, count: wine.count - 1, places, tastings };
   const archived = updated.count === 0;
   if (archived) {
     updated.status = 'archived';
     updated.drunkAt = todayISO(now);
     updated.places = [];
-    const r = Number(rating);
-    if (rating != null && r >= 0 && r <= 5) updated.rating = r;
-    if (String(notes).trim()) updated.notes = String(notes).trim();
   }
-  return { wine: updated, archived };
+  return { wine: updated, archived, tastingId };
 }
+
+// ---- Verkostungen --------------------------------------------------------------
+
+export const newTastingId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+// Bewertung und Notiz einer Verkostung setzen (rating 1–5 oder null). Liefert eine Kopie.
+export function setTasting(wine, tastingId, { rating = null, note = '' }) {
+  const stars = Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null;
+  return {
+    ...wine,
+    tastings: (wine.tastings || []).map((t) => (t.id === tastingId ? { ...t, rating: stars, note: String(note).trim() } : t)),
+  };
+}
+
+// Durchschnitt aller bewerteten Verkostungen: { average, count } oder null
+export function averageRating(wine) {
+  const rated = (wine.tastings || []).filter((t) => t.rating != null);
+  if (!rated.length) return null;
+  return { average: rated.reduce((a, t) => a + t.rating, 0) / rated.length, count: rated.length };
+}
+
+export const formatRating = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
+
+// Neueste zuerst; Einträge ohne Datum (aus der alten Bewertung) ans Ende
+export const sortTastings = (tastings = []) =>
+  [...tastings].reverse().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
 // ---- Suche, Filter, Sortierung ------------------------------------------------
 
@@ -338,6 +364,7 @@ export const EMPTY_SHELF_FILTER = {
   place: '',          // 'c:Italien' (Land) oder 'r:Piemont' (Region)
   zone: '',           // 'upper' | 'lower'
   drinkable: false,   // "Jetzt trinkbar"
+  minRating: 0,       // Mindestbewertung (Durchschnitt), 0 = egal
   unplaced: false,    // "Ohne Lagerplatz"
 };
 
@@ -357,6 +384,7 @@ export function activeFilterChips(f) {
   if (f.place) chips.push({ key: 'place', label: `${f.place.startsWith('c:') ? 'Land' : 'Region'}: ${f.place.slice(2)}` });
   if (f.zone) chips.push({ key: 'zone', label: f.zone === 'upper' ? 'Obere Zone' : 'Untere Zone' });
   if (f.drinkable) chips.push({ key: 'drinkable', label: 'Jetzt trinkbar' });
+  if (f.minRating) chips.push({ key: 'minRating', label: `ab ${f.minRating} ${f.minRating === 1 ? 'Stern' : 'Sternen'}` });
   if (f.unplaced) chips.push({ key: 'unplaced', label: 'Ohne Lagerplatz' });
   return chips;
 }
@@ -395,6 +423,7 @@ export function matchesShelfFilter(wine, f, config, year = new Date().getFullYea
   }
 
   if (f.drinkable && drinkingStatus(wine, year) !== 'ready') return false;
+  if (f.minRating && !(averageRating(wine)?.average >= f.minRating)) return false;
   if (f.unplaced && wine.count - (wine.places || []).length <= 0) return false;
   return true;
 }
