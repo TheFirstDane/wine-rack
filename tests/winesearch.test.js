@@ -46,8 +46,14 @@ test('Weintyp: Champagner und Likörwein', () => {
 test('Ein überzähliges Wort wird ab drei Wörtern verziehen; reine Ortsangaben finden nichts', () => {
   assert.equal(find('Kanonkop Estate Paul Sauer')[0].lwin, '1140163');
   assert.deepEqual(find('Stellenbosch'), []);
-  assert.deepEqual(find('ka'), []);
+  assert.deepEqual(find(''), []);
   assert.deepEqual(find('voellig unbekannt'), []);
+});
+
+test('Schon der erste Buchstabe liefert Vorschläge, Namensanfang zuerst', () => {
+  assert.deepEqual(find('k').map((h) => h.winery), ['Kanonkop', 'Kanonkop']);
+  assert.equal(find('b')[0].winery, 'Bollinger');
+  assert.equal(find('ch')[0].winery, 'Chateau Margaux');
 });
 
 test('Ersetzen fragen: nur selbst Ausgefülltes, das abweicht', () => {
@@ -69,4 +75,5 @@ test('Echte Liste: über 150.000 Weine, bekannte Weine stehen oben', () => {
   assert.equal(top('Bollinger Special Cuvee')[0].type, 'champagne');
   assert.ok(top('Dönnhoff Riesling').length > 0);
   assert.equal(top('Paul Sauer').length >= 1, true);
+  assert.equal(top('m').length, 50);
 });

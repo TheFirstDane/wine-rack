@@ -16,7 +16,8 @@ const COUNTRIES = {
   Luxembourg: 'Luxemburg', 'Czech Republic': 'Tschechien', Turkey: 'Türkei', Moldova: 'Moldawien',
 };
 
-export const MIN_QUERY = 3;
+export const MIN_QUERY = 1;     // Vorschläge schon ab dem ersten Buchstaben
+export const MAX_RESULTS = 50;  // die Liste ist scrollbar
 
 // Zerlegt die Eingabe: vierstellige Jahreszahl = Jahrgang, der Rest sind Suchwörter.
 export function parseQuery(input, now = new Date()) {
@@ -63,18 +64,20 @@ function score(entry, placeKey, query, allowMissing) {
     if (i >= 0) {
       inName = true;
       const end = entry.key[i + start.length];
-      points += end === undefined || end === ' ' ? 12 : 9; // ganzes Wort besser als Wortanfang
+      points += word.length > 1 && (end === undefined || end === ' ') ? 12 : 9; // ganzes Wort besser als Wortanfang (einzelne Buchstaben sind meist Initialen)
     } else if (placeKey.includes(start)) points += 4;
     else if (entry.classification && ` ${words(entry.classification)}`.includes(start)) points += 2;
     else if (++missing > allowMissing) return 0;
   }
   if (!inName) return 0; // ein Treffer nur über Land oder Region ist zu beliebig
   // Kürzere Namen zuerst: "Paul Sauer" vor "Paul Sauer Sonderfüllung Kiste"
+  // Beginnt der Name mit dem Getippten, steht er weiter oben (wichtig bei ein, zwei Buchstaben)
+  if (entry.key.startsWith(` ${query.join(' ')}`)) points += 3;
   return points - missing * 6 - entry.key.length / 200;
 }
 
 // Liefert bis zu `limit` Treffer als Vorschläge.
-export function searchWines(index, input, { limit = 5, now } = {}) {
+export function searchWines(index, input, { limit = MAX_RESULTS, now } = {}) {
   const { words: query, vintage } = parseQuery(input, now);
   if (query.join('').length < MIN_QUERY) return [];
   const run = (allowMissing) => {

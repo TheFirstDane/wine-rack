@@ -84,7 +84,7 @@ Die App passt sich dem Gerät an. Einstellungen, **Gerät und Darstellung** (obe
 
 ## Weinsuche beim Einlagern
 
-Ab drei Buchstaben im Feld **Weinname** erscheinen bis zu fünf Vorschläge; ein Tipp füllt Name, Weingut, Land, Region, Weintyp und Jahrgang (Jahreszahl im Suchtext). Alles bleibt bearbeitbar, „Vorschlag zurücknehmen“ macht es rückgängig. Die Suche läuft **vollständig auf dem Gerät**, auch offline; es wird nichts gesendet. Rebsorten, Alkohol, Trinkfenster und Preise enthält die Liste nicht.
+Ab dem ersten Buchstaben im Feld **Weinname** erscheinen bis zu 50 Vorschläge zum Scrollen; ein Tipp füllt Name, Weingut, Land, Region, Weintyp und Jahrgang (Jahreszahl im Suchtext). Alles bleibt bearbeitbar, „Vorschlag zurücknehmen“ macht es rückgängig. Die Suche läuft **vollständig auf dem Gerät**, auch offline; es wird nichts gesendet. Rebsorten, Alkohol, Trinkfenster und Preise enthält die Liste nicht.
 
 Daten: [LWIN-Datenbank von Liv-ex](https://www.liv-ex.com/lwin/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), gekürzt und umgewandelt (nur aktuelle Weine). Neu erzeugen: die Rohdatei [herunterladen](https://www.liv-ex.com/lwin-database-download/), dann
 

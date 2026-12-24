@@ -6,7 +6,7 @@ import { WINE_TYPES } from '../constants.js';
 import { MIN_QUERY, parseQuery, conflictingFields, FILL_FIELDS } from '../winesearch.js';
 
 const typeVar = Object.fromEntries(WINE_TYPES.map((t) => [t.key, t.cssVar]));
-const DELAY = 400;
+const DELAY = 200;
 
 // ---- Worker (einmal pro Sitzung, lädt die Liste erst bei der ersten Suche) ------------------
 let worker = null;
@@ -96,6 +96,7 @@ export function createWineSuggest({ input, read, write, lwin = null }) {
       const { results, error } = await search(text);
       if (id !== latest || !el.isConnected) return; // inzwischen weitergetippt
       list.replaceChildren(...(results || []).map(card));
+      list.scrollTop = 0;
       credit.hidden = !results?.length;
       status.textContent = error ? 'Die Weinliste ist gerade nicht verfügbar. Du kannst alles selbst eintragen.'
         : results.length ? '' : 'Kein Wein gefunden, du kannst alles selbst eintragen.';

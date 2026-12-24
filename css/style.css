@@ -677,7 +677,9 @@ html:not([data-device="tablet"]) .sheet-overlay { align-items: flex-end; }
 .suggest:not(:has(.suggest-card, .btn:not([hidden]))) .suggest-status:empty { display: none; }
 .suggest-status:empty { display: none; }
 .suggest-list:empty { display: none; }
-.suggest-list { display: flex; flex-direction: column; gap: .5rem; }
+/* Eigener Scrollbereich: lässt über der Tastatur Platz und scrollt die Seite nicht mit */
+.suggest-list { display: flex; flex-direction: column; gap: .5rem; max-height: min(42dvh, 22rem); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.suggest-card { flex: none; }
 .suggest-card {
   display: flex; align-items: center; gap: .75rem; width: 100%; min-height: var(--tap); padding: .625rem .875rem;
   text-align: left; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm);
